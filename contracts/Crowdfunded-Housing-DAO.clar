@@ -9,12 +9,16 @@
 (define-constant err-proposal-not-passed (err u107))
 (define-constant err-invalid-amount (err u108))
 (define-constant err-proposal-active (err u109))
+(define-constant err-no-dividends (err u110))
+(define-constant err-dividend-already-claimed (err u111))
 
 (define-data-var next-proposal-id uint u1)
 (define-data-var total-members uint u0)
 (define-data-var dao-treasury uint u0)
 (define-data-var minimum-contribution uint u1000000)
 (define-data-var voting-period uint u1440)
+(define-data-var dividend-pool uint u0)
+(define-data-var dividend-round uint u0)
 
 (define-map members
     principal
@@ -70,6 +74,14 @@
         property-id: uint,
     }
     uint
+)
+
+(define-map dividend-claims
+    {
+        member: principal,
+        round: uint,
+    }
+    bool
 )
 
 (define-public (join-dao)
@@ -292,7 +304,7 @@
             (merge property { rental-income: (+ (get rental-income property) income) })
         )
 
-        (var-set dao-treasury (+ (var-get dao-treasury) income))
+        (var-set dividend-pool (+ (var-get dividend-pool) income))
 
         (ok true)
     )
@@ -446,5 +458,111 @@
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
         (var-set voting-period new-period)
         (ok true)
+    )
+)
+
+(define-public (distribute-dividends)
+    (let (
+            (pool-amount (var-get dividend-pool))
+            (total-voting-power (get-total-voting-power))
+            (current-round (var-get dividend-round))
+        )
+        (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+        (asserts! (> pool-amount u0) err-no-dividends)
+        (asserts! (> total-voting-power u0) err-insufficient-funds)
+
+        (var-set dividend-round (+ current-round u1))
+        (var-set dividend-pool u0)
+
+        (ok current-round)
+    )
+)
+
+(define-public (claim-dividend)
+    (let (
+            (caller tx-sender)
+            (member-data (unwrap! (map-get? members caller) err-not-member))
+            (current-round (var-get dividend-round))
+            (member-voting-power (get voting-power member-data))
+            (total-voting-power (get-total-voting-power))
+            (last-dividend-pool (get-last-dividend-amount))
+        )
+        (asserts! (> current-round u0) err-no-dividends)
+        (asserts! (> member-voting-power u0) err-insufficient-funds)
+        (asserts!
+            (is-none (map-get? dividend-claims {
+                member: caller,
+                round: (- current-round u1),
+            }))
+            err-dividend-already-claimed
+        )
+
+        (let ((dividend-amount (/ (* last-dividend-pool member-voting-power) total-voting-power)))
+            (asserts! (> dividend-amount u0) err-no-dividends)
+
+            (map-set dividend-claims {
+                member: caller,
+                round: (- current-round u1),
+            }
+                true
+            )
+
+            (try! (as-contract (stx-transfer? dividend-amount tx-sender caller)))
+
+            (ok dividend-amount)
+        )
+    )
+)
+
+(define-read-only (get-dividend-info)
+    {
+        dividend-pool: (var-get dividend-pool),
+        dividend-round: (var-get dividend-round),
+        total-voting-power: (get-total-voting-power),
+    }
+)
+
+(define-read-only (get-member-dividend-amount (member principal))
+    (let (
+            (member-data (map-get? members member))
+            (pool-amount (var-get dividend-pool))
+            (total-voting-power (get-total-voting-power))
+        )
+        (if (and (is-some member-data) (> total-voting-power u0))
+            (let ((member-voting-power (get voting-power (unwrap-panic member-data))))
+                (/ (* pool-amount member-voting-power) total-voting-power)
+            )
+            u0
+        )
+    )
+)
+
+(define-read-only (has-claimed-dividend
+        (member principal)
+        (round uint)
+    )
+    (default-to false
+        (map-get? dividend-claims {
+            member: member,
+            round: round,
+        })
+    )
+)
+
+(define-read-only (get-last-dividend-amount)
+    (let ((total-properties (- (var-get next-proposal-id) u1)))
+        (if (> total-properties u0)
+            (fold + (map get-property-rental-income (list u1 u2 u3 u4 u5)) u0)
+            u0
+        )
+    )
+)
+
+(define-read-only (get-property-rental-income (property-id uint))
+    (let ((property (map-get? property-ownership property-id)))
+        (if (is-some property)
+            (get rental-income (unwrap-panic property))
+            u0
+        )
     )
 )
