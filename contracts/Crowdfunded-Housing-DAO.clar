@@ -11,6 +11,7 @@
 (define-constant err-proposal-active (err u109))
 (define-constant err-no-dividends (err u110))
 (define-constant err-dividend-already-claimed (err u111))
+(define-constant err-insufficient-reputation (err u112))
 
 (define-data-var next-proposal-id uint u1)
 (define-data-var total-members uint u0)
@@ -19,6 +20,7 @@
 (define-data-var voting-period uint u1440)
 (define-data-var dividend-pool uint u0)
 (define-data-var dividend-round uint u0)
+(define-data-var reputation-multiplier uint u10)
 
 (define-map members
     principal
@@ -26,6 +28,10 @@
         contribution: uint,
         voting-power: uint,
         joined-at: uint,
+        votes-cast: uint,
+        proposals-created: uint,
+        reputation-score: uint,
+        last-activity: uint,
     }
 )
 
@@ -100,6 +106,10 @@
             contribution: contribution,
             voting-power: (/ contribution u1000000),
             joined-at: stacks-block-height,
+            votes-cast: u0,
+            proposals-created: u0,
+            reputation-score: u100,
+            last-activity: stacks-block-height,
         })
 
         (var-set total-members (+ (var-get total-members) u1))
@@ -122,6 +132,10 @@
             contribution: (+ (get contribution existing-member) amount),
             voting-power: (+ (get voting-power existing-member) (/ amount u1000000)),
             joined-at: (get joined-at existing-member),
+            votes-cast: (get votes-cast existing-member),
+            proposals-created: (get proposals-created existing-member),
+            reputation-score: (+ (get reputation-score existing-member) u5),
+            last-activity: stacks-block-height,
         })
 
         (var-set dao-treasury (+ (var-get dao-treasury) amount))
@@ -139,8 +153,11 @@
     (let (
             (caller tx-sender)
             (proposal-id (var-get next-proposal-id))
+            (member-data (unwrap! (map-get? members caller) err-not-member))
         )
-        (asserts! (is-some (map-get? members caller)) err-not-member)
+        (asserts! (>= (get reputation-score member-data) u50)
+            err-insufficient-reputation
+        )
         (asserts! (> funding-required u0) err-invalid-amount)
         (asserts! (<= funding-required (var-get dao-treasury))
             err-insufficient-funds
@@ -160,6 +177,14 @@
         })
 
         (var-set next-proposal-id (+ proposal-id u1))
+
+        (map-set members caller
+            (merge member-data {
+                proposals-created: (+ (get proposals-created member-data) u1),
+                reputation-score: (+ (get reputation-score member-data) u20),
+                last-activity: stacks-block-height,
+            })
+        )
 
         (ok proposal-id)
     )
@@ -201,6 +226,14 @@
             (map-set proposals proposal-id
                 (merge proposal { votes-against: (+ (get votes-against proposal) voting-power) })
             )
+        )
+
+        (map-set members caller
+            (merge member-data {
+                votes-cast: (+ (get votes-cast member-data) u1),
+                reputation-score: (+ (get reputation-score member-data) u10),
+                last-activity: stacks-block-height,
+            })
         )
 
         (ok true)
@@ -277,6 +310,10 @@
                 contribution: u0,
                 voting-power: u0,
                 joined-at: u0,
+                votes-cast: u0,
+                proposals-created: u0,
+                reputation-score: u0,
+                last-activity: u0,
             }
                 (map-get? members member)
             ))
@@ -341,6 +378,7 @@
             (merge member-data {
                 contribution: (- (get contribution member-data) amount),
                 voting-power: (/ (- (get contribution member-data) amount) u1000000),
+                last-activity: stacks-block-height,
             })
         )
 
@@ -564,5 +602,141 @@
             (get rental-income (unwrap-panic property))
             u0
         )
+    )
+)
+
+(define-read-only (get-member-reputation (member principal))
+    (let ((member-data (map-get? members member)))
+        (if (is-some member-data)
+            (get reputation-score (unwrap-panic member-data))
+            u0
+        )
+    )
+)
+
+(define-read-only (calculate-reputation-score (member principal))
+    (let ((member-data (map-get? members member)))
+        (if (is-some member-data)
+            (let (
+                    (data (unwrap-panic member-data))
+                    (base-score (get reputation-score data))
+                    (activity-days (/ (- stacks-block-height (get last-activity data)) u144))
+                    (decay-penalty (if (> activity-days u30)
+                        (* activity-days u2)
+                        u0
+                    ))
+                )
+                (if (> base-score decay-penalty)
+                    (- base-score decay-penalty)
+                    u0
+                )
+            )
+            u0
+        )
+    )
+)
+
+(define-read-only (get-reputation-leaderboard)
+    {
+        top-contributors: (get-top-members-by-reputation),
+        average-reputation: (get-average-reputation),
+        total-active-members: (get-active-members-count),
+    }
+)
+
+(define-read-only (get-top-members-by-reputation)
+    (map get-member-reputation-summary (get-all-members))
+)
+
+(define-read-only (get-member-reputation-summary (member principal))
+    (let ((member-data (map-get? members member)))
+        (if (is-some member-data)
+            (let ((data (unwrap-panic member-data)))
+                {
+                    member: member,
+                    reputation: (get reputation-score data),
+                    votes-cast: (get votes-cast data),
+                    proposals-created: (get proposals-created data),
+                    contribution: (get contribution data),
+                    activity-level: (calculate-activity-level member),
+                }
+            )
+            {
+                member: member,
+                reputation: u0,
+                votes-cast: u0,
+                proposals-created: u0,
+                contribution: u0,
+                activity-level: "inactive",
+            }
+        )
+    )
+)
+
+(define-read-only (calculate-activity-level (member principal))
+    (let ((member-data (map-get? members member)))
+        (if (is-some member-data)
+            (let (
+                    (data (unwrap-panic member-data))
+                    (days-since-activity (/ (- stacks-block-height (get last-activity data)) u144))
+                )
+                (if (<= days-since-activity u7)
+                    "highly-active"
+                    (if (<= days-since-activity u30)
+                        "active"
+                        "inactive"
+                    )
+                )
+            )
+            "inactive"
+        )
+    )
+)
+
+(define-read-only (get-average-reputation)
+    (let ((all-members (get-all-members)))
+        (if (> (len all-members) u0)
+            (/ (fold + (map get-member-reputation all-members) u0)
+                (len all-members)
+            )
+            u0
+        )
+    )
+)
+
+(define-read-only (get-active-members-count)
+    (len (filter is-member-active (get-all-members)))
+)
+
+(define-read-only (is-member-active (member principal))
+    (let ((member-data (map-get? members member)))
+        (if (is-some member-data)
+            (let (
+                    (data (unwrap-panic member-data))
+                    (days-inactive (/ (- stacks-block-height (get last-activity data)) u144))
+                )
+                (<= days-inactive u30)
+            )
+            false
+        )
+    )
+)
+
+(define-public (reward-exceptional-contribution
+        (member principal)
+        (bonus-points uint)
+    )
+    (let ((member-data (unwrap! (map-get? members member) err-not-member)))
+        (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+        (asserts! (<= bonus-points u100) err-invalid-amount)
+
+        (map-set members member
+            (merge member-data {
+                reputation-score: (+ (get reputation-score member-data) bonus-points),
+                last-activity: stacks-block-height,
+            })
+        )
+
+        (ok true)
     )
 )
