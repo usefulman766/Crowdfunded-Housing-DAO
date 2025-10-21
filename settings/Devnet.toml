@@ -1,0 +1,39 @@
+[network]
+name = "devnet"
+stacks_node_rpc_address = "http://localhost:20443"
+stacks_node_p2p_address = "http://localhost:20444"
+bitcoin_node_rpc_address = "http://localhost:18443"
+bitcoin_node_rpc_username = "devnet"
+bitcoin_node_rpc_password = "devnet"
+
+[[accounts]]
+name = "deployer"
+mnemonic = "twice kind fence tip hidden tilt action fragile skin nothing glory cousin green tomorrow spring wrist shed math olympic multiply hip blue scout claw"
+balance = 100_000_000_000_000
+# stx1hqhgd4ksxmxhfnbdztq1etp3rh5a3zzxevzkh5f
+# Private key: 753b7cc01a1a2e86221266a154af739463fce51219d97e4f856cd7200c3bd2a601
+# Public key: 0216cdf97c42d8d8cd2a2b7c2ff996b3e66e7a54f8bfc19b6b5c2f9c0c2de4e16b
+
+[[accounts]]
+name = "wallet_1"
+mnemonic = "sell invite acquire kitten bamboo drastic junk such meadow grant ocean million harsh dilemma address favor tuna priority wonder wing unusual" 
+balance = 100_000_000_000_000
+# stx1hqhgd5jkpqnj02hge0gq8pzn6z8ydagq4fxe8e5
+# Private key: 7287ba251d44a4d3fd9276c88ce34c5c52a038955511cccaf77e61068649c17801
+
+[[accounts]]
+name = "wallet_2"
+mnemonic = "hold excess usual excess ring elephant install account glad dry fragile donkey gaze humble truck breeze nation gasp vacuum limb head keep delay hospital"
+balance = 100_000_000_000_000
+# stx1hqhgdp2mgjhe8y3xzz7t8l8z7gq9z8f9q9kvz5z
+# Private key: 530d9f61984c888536871c6573073bdfc0058896dc1adfe9a6a10dfacadc209101
+
+[[accounts]]
+name = "wallet_3"
+mnemonic = "cycle ball blouse hold flee hip turn bind stove abandon layer amateur vintage tuna notice general student peanut kiwi"
+balance = 100_000_000_000_000
+
+[[accounts]]
+name = "wallet_4"
+mnemonic = "board list obtain sugar hour worth raven scout denial thunder horse logic fury wing harsh"
+balance = 100_000_000_000_000

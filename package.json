@@ -1,0 +1,25 @@
+{
+  "name": "crowdfunded-housing-dao",
+  "version": "1.0.0",
+  "description": "A decentralized autonomous organization for crowdfunded housing investments with member governance system",
+  "private": true,
+  "scripts": {
+    "test": "clarinet check",
+    "check": "clarinet check",
+    "console": "clarinet console"
+  },
+  "keywords": [
+    "clarinet",
+    "stacks",
+    "blockchain",
+    "dao",
+    "governance",
+    "crowdfunding",
+    "real-estate"
+  ],
+  "author": "usefulman766",
+  "license": "MIT",
+  "devDependencies": {
+    "@hirosystems/clarinet-sdk": "^2.0.0"
+  }
+}
